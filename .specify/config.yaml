@@ -1,0 +1,126 @@
+# Spec Kit Configuration for Serenity Meditation App
+
+project:
+  name: serenity-meditation
+  description: AI-powered meditation app with personalized guided sessions
+  version: 2.0.0
+  type: web-application
+
+ai:
+  assistant: claude
+  model: claude-3-opus
+  temperature: 0.7
+  context:
+    - React 18 with TypeScript and Vite
+    - Vercel AI SDK v5 for streaming
+    - OpenAI GPT-5 for content generation
+    - shadcn/ui and AI Elements for UI
+    - Mobile-first responsive design
+    - Vertical slice architecture
+    - pnpm package manager
+
+development:
+  framework: react
+  language: typescript
+  bundler: vite
+  package_manager: pnpm
+  styling: tailwindcss
+  testing: vitest
+  documentation: storybook
+
+features:
+  - ai_meditation_generation
+  - voice_synthesis
+  - mood_tracking
+  - real_time_streaming
+  - offline_support
+  - pwa
+
+architecture:
+  pattern: vertical-slice
+  state_management:
+    client: zustand
+    server: react-query
+  api: rest
+  database: supabase
+
+commands:
+  specify: "Generate detailed specification"
+  plan: "Create technical implementation plan"
+  tasks: "Break down into actionable tasks"
+  implement: "Generate code implementation"
+
+templates:
+  component: |
+    import { cn } from '@/lib/utils';
+
+    interface {{ComponentName}}Props {
+      className?: string;
+    }
+
+    export function {{ComponentName}}({ className }: {{ComponentName}}Props) {
+      return (
+        <div className={cn('', className)}>
+          {/* Component content */}
+        </div>
+      );
+    }
+
+  feature: |
+    // {{FeatureName}} Feature
+    export * from './components';
+    export * from './hooks';
+    export * from './api';
+    export type * from './types';
+
+  story: |
+    import type { Meta, StoryObj } from '@storybook/react';
+    import { {{ComponentName}} } from './{{ComponentName}}';
+
+    const meta: Meta<typeof {{ComponentName}}> = {
+      title: 'Features/{{ComponentName}}',
+      component: {{ComponentName}},
+    };
+
+    export default meta;
+
+    export const Default: StoryObj = {};
+
+prompts:
+  meditation: |
+    You are Tomo, an empathetic AI meditation guide.
+    Create personalized meditation content that is:
+    - Warm and nurturing
+    - Emotionally intelligent
+    - Adapted to user's current mood
+    - Focused on the {{phase}} phase
+    - Approximately {{duration}} minutes long
+
+  mood_analysis: |
+    Analyze the user's mood description and provide:
+    - Emotional state assessment
+    - Suggested meditation approach
+    - Personalized affirmations
+    - Color and energy level mapping
+
+guidelines:
+  code:
+    - Always use functional components
+    - Implement mobile-first design
+    - Use TypeScript strict mode
+    - Follow vertical slice architecture
+    - Create Storybook stories for all components
+
+  testing:
+    - Unit test all utilities
+    - Integration test features
+    - E2E test critical paths
+    - Accessibility test all components
+    - Performance test on mobile
+
+  accessibility:
+    - WCAG AA compliance
+    - 44x44px minimum touch targets
+    - Proper ARIA labels
+    - Keyboard navigation
+    - Screen reader support
