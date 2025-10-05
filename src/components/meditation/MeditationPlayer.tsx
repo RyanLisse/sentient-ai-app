@@ -1,107 +1,138 @@
-import { useState, useEffect, useRef } from 'react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
-import { Badge } from '@/components/ui/badge';
-import { 
-  Play, 
-  Pause, 
-  Square, 
-  ArrowLeft, 
-  Volume2,
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useToast } from "@/hooks/use-toast";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Response } from "@/components/ai-elements/response";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import {
+  ArrowLeft,
   Heart,
+  Pause,
+  Play,
+  RotateCcw,
   Sparkles,
-  RotateCcw
-} from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
-import { useToast } from '@/hooks/use-toast';
-import FloatingBackground from './FloatingBackground';
+  Square,
+  Wand2,
+} from "lucide-react";
+import FloatingBackground from "./FloatingBackground";
+import { useGenerateMeditation } from "@/features/meditation/hooks/useGenerateMeditation";
+import {
+  MeditationGenerationError,
+  type MeditationScript,
+} from "@/features/meditation/api/generate-meditation";
+import { toMarkdown } from "@/features/meditation/lib/format-script";
+import MeditationScriptPreview from "@/features/meditation/components/MeditationScriptPreview";
+import type { MoodEntry } from "@/features/meditation/types";
 
 interface MeditationPlayerProps {
-  recentMood: any;
+  recentMood: MoodEntry | null;
   onComplete: () => void;
   onBack: () => void;
 }
 
 const phases = [
-  { 
-    name: 'Awareness', 
-    duration: 180, // 3 minutes in seconds
-    color: 'bg-gradient-awareness',
-    accent: 'awareness-bright'
+  {
+    name: "Awareness",
+    duration: 180,
+    color: "bg-gradient-awareness",
+    accent: "awareness-bright",
   },
-  { 
-    name: 'Acceptance', 
-    duration: 120, 
-    color: 'bg-gradient-acceptance',
-    accent: 'acceptance-bright'
+  {
+    name: "Acceptance",
+    duration: 120,
+    color: "bg-gradient-acceptance",
+    accent: "acceptance-bright",
   },
-  { 
-    name: 'Processing', 
-    duration: 240, 
-    color: 'bg-gradient-processing',
-    accent: 'processing-bright'
+  {
+    name: "Processing",
+    duration: 240,
+    color: "bg-gradient-processing",
+    accent: "processing-bright",
   },
-  { 
-    name: 'Reframing', 
-    duration: 180, 
-    color: 'bg-gradient-reframing',
-    accent: 'reframing-bright'
+  {
+    name: "Reframing",
+    duration: 180,
+    color: "bg-gradient-reframing",
+    accent: "reframing-bright",
   },
-  { 
-    name: 'Integration', 
-    duration: 120, 
-    color: 'bg-gradient-integration',
-    accent: 'integration-bright'
+  {
+    name: "Integration",
+    duration: 120,
+    color: "bg-gradient-integration",
+    accent: "integration-bright",
   },
-  { 
-    name: 'Maintenance', 
-    duration: 120, 
-    color: 'bg-gradient-maintenance',
-    accent: 'maintenance-bright'
+  {
+    name: "Maintenance",
+    duration: 120,
+    color: "bg-gradient-maintenance",
+    accent: "maintenance-bright",
   },
-];
+] as const;
+
+type Phase = (typeof phases)[number];
+
+const defaultScriptCopy = (phase: Phase["name"]) =>
+  `Welcome to the ${phase} phase. Take a deep breath and allow yourself to be present in this moment. Tomo will guide you through this beautiful journey.`;
 
 const MeditationPlayer = ({ recentMood, onComplete, onBack }: MeditationPlayerProps) => {
   const [currentPhase, setCurrentPhase] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [timeElapsed, setTimeElapsed] = useState(0);
-  const [currentScript, setCurrentScript] = useState('');
-  const [loading, setLoading] = useState(true);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [script, setScript] = useState<MeditationScript | null>(null);
+  const [fallbackScript, setFallbackScript] = useState<string | null>(null);
+  const [showScriptSheet, setShowScriptSheet] = useState(false);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const { toast } = useToast();
+
+  const {
+    mutateAsync: requestScript,
+    isPending: isScriptPending,
+    error: scriptError,
+    reset: resetScriptState,
+  } = useGenerateMeditation();
 
   const currentPhaseData = phases[currentPhase];
   const totalDuration = currentPhaseData.duration;
   const progress = (timeElapsed / totalDuration) * 100;
 
-  useEffect(() => {
-    initializeSession();
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    };
-  }, []);
+  const moodContext = recentMood?.mood_text ?? "neutral";
 
-  useEffect(() => {
-    if (currentPhase < phases.length) {
-      fetchMeditationScript();
-    }
-  }, [currentPhase]);
+  const scriptPreview = useMemo(
+    () => toMarkdown(script?.script ?? fallbackScript ?? ""),
+    [script, fallbackScript],
+  );
 
-  const initializeSession = async () => {
+  const initializeSession = useCallback(async () => {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (!user) return;
 
       const { data, error } = await supabase
-        .from('meditation_sessions')
+        .from("meditation_sessions")
         .insert({
           user_id: user.id,
-          mood_input: recentMood?.mood_text || 'Unknown',
-          selected_phase: phases[currentPhase].name,
+          mood_input: moodContext,
+          selected_phase: phases[0].name,
           session_duration: 0,
           completed: false,
         })
@@ -110,67 +141,105 @@ const MeditationPlayer = ({ recentMood, onComplete, onBack }: MeditationPlayerPr
 
       if (error) throw error;
       setSessionId(data.id);
-    } catch (error: any) {
-      console.error('Error initializing session:', error);
+    } catch (error) {
+      console.error("Error initializing session", error);
     }
-  };
+  }, [moodContext]);
 
-  const fetchMeditationScript = async () => {
-    setLoading(true);
+  const fetchMeditationScript = useCallback(async () => {
+    setScript(null);
+    setFallbackScript(null);
+    resetScriptState();
+
     try {
-      const { data, error } = await supabase.functions.invoke('generate-meditation', {
-        body: {
-          phase: phases[currentPhase].name,
-          moodContext: recentMood?.mood_text || 'neutral',
-          duration: phases[currentPhase].duration,
-        },
+      const generated = await requestScript({
+        phase: currentPhaseData.name,
+        moodContext,
+        duration: currentPhaseData.duration,
       });
 
-      if (error) throw error;
-
-      setCurrentScript(data.script || `Welcome to the ${phases[currentPhase].name} phase. Take a deep breath and allow yourself to be present...`);
-    } catch (error: any) {
-      console.error('Error fetching meditation script:', error);
-      // Fallback script
-      setCurrentScript(`Welcome to the ${phases[currentPhase].name} phase. Take a deep breath and allow yourself to be present in this moment. Let Tomo guide you through this beautiful journey of self-discovery.`);
-    } finally {
-      setLoading(false);
+      setScript(generated);
+    } catch (error) {
+      if (error instanceof MeditationGenerationError) {
+        setFallbackScript(error.fallbackScript ?? defaultScriptCopy(currentPhaseData.name));
+        toast({
+          title: "Using a gentle fallback script",
+          description: error.message,
+          variant: "secondary",
+        });
+      } else {
+        console.error("Unexpected script error", error);
+        setFallbackScript(defaultScriptCopy(currentPhaseData.name));
+        toast({
+          title: "We couldn't personalise this phase",
+          description: "Reusing a safe script while we recover.",
+          variant: "destructive",
+        });
+      }
     }
-  };
+  }, [currentPhaseData, moodContext, requestScript, resetScriptState, toast]);
 
-  const startTimer = () => {
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    
-    intervalRef.current = setInterval(() => {
-      setTimeElapsed(prev => {
-        const newTime = prev + 1;
-        
-        if (newTime >= totalDuration) {
-          // Phase complete
-          if (currentPhase < phases.length - 1) {
-            setCurrentPhase(currentPhase + 1);
-            setTimeElapsed(0);
-            return 0;
-          } else {
-            // Meditation complete
-            completeSession();
-            return newTime;
-          }
-        }
-        
-        return newTime;
-      });
-    }, 1000);
-  };
-
-  const stopTimer = () => {
+  const stopTimer = useCallback(() => {
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
-  };
+  }, []);
 
-  const togglePlayPause = () => {
+  const completeSession = useCallback(async () => {
+    setIsPlaying(false);
+    stopTimer();
+
+    if (sessionId) {
+      try {
+        await supabase
+          .from("meditation_sessions")
+          .update({
+            completed: true,
+            selected_phase: currentPhaseData.name,
+            session_duration: phases.reduce((sum, phase) => sum + phase.duration, 0),
+            ai_model: script?.model ?? null,
+          })
+          .eq("id", sessionId);
+      } catch (error) {
+        console.error("Error updating session", error);
+      }
+    }
+
+    toast({
+      title: "Meditation complete ✨",
+      description: "You closed every phase with care. Tomo saved your progress.",
+    });
+
+    setTimeout(() => {
+      onComplete();
+    }, 1600);
+  }, [currentPhaseData.name, onComplete, script?.model, sessionId, stopTimer, toast]);
+
+  const startTimer = useCallback(() => {
+    if (intervalRef.current) clearInterval(intervalRef.current);
+
+    intervalRef.current = setInterval(() => {
+      setTimeElapsed((prev) => {
+        const newTime = prev + 1;
+
+        if (newTime >= totalDuration) {
+          if (currentPhase < phases.length - 1) {
+            setCurrentPhase((phaseIndex) => phaseIndex + 1);
+            setTimeElapsed(0);
+            return 0;
+          }
+
+          completeSession();
+          return newTime;
+        }
+
+        return newTime;
+      });
+    }, 1000);
+  }, [completeSession, currentPhase, totalDuration]);
+
+  const togglePlayPause = useCallback(() => {
     if (isPlaying) {
       stopTimer();
       setIsPlaying(false);
@@ -178,161 +247,200 @@ const MeditationPlayer = ({ recentMood, onComplete, onBack }: MeditationPlayerPr
       startTimer();
       setIsPlaying(true);
     }
-  };
+  }, [isPlaying, startTimer, stopTimer]);
 
-  const completeSession = async () => {
-    setIsPlaying(false);
-    stopTimer();
-
-    if (sessionId) {
-      try {
-        await supabase
-          .from('meditation_sessions')
-          .update({
-            completed: true,
-            session_duration: phases.reduce((sum, phase) => sum + phase.duration, 0),
-          })
-          .eq('id', sessionId);
-      } catch (error: any) {
-        console.error('Error updating session:', error);
-      }
-    }
-
-    toast({
-      title: "Meditation Complete! ✨",
-      description: "You've successfully completed your emotional journey.",
-    });
-
-    setTimeout(() => {
-      onComplete();
-    }, 2000);
-  };
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const resetMeditation = () => {
+  const resetMeditation = useCallback(() => {
     stopTimer();
     setIsPlaying(false);
     setTimeElapsed(0);
     setCurrentPhase(0);
-  };
+  }, [stopTimer]);
+
+  const formatTime = useCallback((seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  }, []);
+
+  useEffect(() => {
+    initializeSession();
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, [initializeSession]);
+
+  useEffect(() => {
+    fetchMeditationScript();
+  }, [fetchMeditationScript]);
+
+  useEffect(() => {
+    if (scriptError) {
+      console.warn("Script error", scriptError);
+    }
+  }, [scriptError]);
+
+  const quickStats = useMemo(
+    () => [
+      { label: "Tone", value: script?.tone ?? "gentle" },
+      { label: "Pacing", value: script?.pacing ?? "steady" },
+      { label: "Model", value: script?.model ?? "fallback" },
+    ],
+    [script],
+  );
 
   return (
-    <div className={`min-h-screen ${currentPhaseData.color} relative overflow-hidden transition-all duration-1000`}>
+    <div
+      className={`relative min-h-screen overflow-hidden transition-all duration-700 ${currentPhaseData.color}`}
+    >
       <FloatingBackground />
-      
-      <div className="relative z-10 flex items-center justify-center min-h-screen p-6">
-        <div className="w-full max-w-4xl">
-          {/* Header */}
-          <div className="flex items-center justify-between mb-8">
-            <Button 
-              variant="ghost" 
+
+      <div className="relative z-10 flex min-h-screen items-center justify-center px-4 py-10 sm:px-6 lg:px-10">
+        <div className="flex w-full max-w-4xl flex-col gap-6">
+          <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
+            <Button
+              variant="ghost"
               onClick={onBack}
-              className="text-white/70 hover:text-white"
+              className="text-white/80 hover:text-white"
             >
-              <ArrowLeft className="w-4 h-4 mr-2" />
+              <ArrowLeft className="mr-2 h-4 w-4" />
               Exit
             </Button>
-            
-            <Badge className="bg-white/20 text-white border-white/30">
-              Phase {currentPhase + 1} of {phases.length}
-            </Badge>
+
+            <div className="flex flex-wrap justify-center gap-2 text-xs font-medium text-white/70 sm:justify-end">
+              <Badge className="bg-white/15 text-white">
+                Phase {currentPhase + 1} of {phases.length}
+              </Badge>
+              <Badge className="bg-white/15 text-white">
+                Mood: {moodContext}
+              </Badge>
+            </div>
           </div>
 
-          {/* Main Player Card */}
-          <Card className="card-meditation bg-white/10 backdrop-blur-lg border-white/20">
-            <CardContent className="p-8 space-y-8">
-              {/* Phase Info */}
-              <div className="text-center space-y-4">
-                <div className="w-24 h-24 bg-white/20 rounded-full flex items-center justify-center mx-auto animate-pulse-glow">
-                  <Heart className="w-12 h-12 text-white" />
+          <Card className="bg-white/10 backdrop-blur-md">
+            <CardContent className="space-y-8 p-6 sm:p-8">
+              <div className="flex flex-col items-center gap-4 text-center">
+                <div className="flex h-20 w-20 items-center justify-center rounded-full bg-white/15">
+                  <Heart className="h-10 w-10 text-white" />
                 </div>
-                
-                <h1 className="text-4xl font-bold text-white text-shadow-soft">
-                  {currentPhaseData.name}
-                </h1>
-                
-                <p className="text-white/80 text-lg">
-                  Phase {currentPhase + 1} • {formatTime(totalDuration - timeElapsed)} remaining
-                </p>
+                <div>
+                  <h1 className="text-3xl font-semibold text-white sm:text-4xl">
+                    {currentPhaseData.name}
+                  </h1>
+                  <p className="mt-2 text-white/80">
+                    {formatTime(totalDuration - timeElapsed)} remaining
+                  </p>
+                </div>
               </div>
 
-              {/* Progress */}
-              <div className="space-y-4">
-                <Progress 
-                  value={progress} 
-                  className="h-3 bg-white/20"
-                />
-                
-                <div className="flex justify-between text-sm text-white/70">
+              <div className="space-y-2">
+                <Progress value={progress} className="h-2 bg-white/20" />
+                <div className="flex items-center justify-between text-xs uppercase tracking-wide text-white/70">
                   <span>{formatTime(timeElapsed)}</span>
                   <span>{formatTime(totalDuration)}</span>
                 </div>
               </div>
 
-              {/* Meditation Script */}
-              <div className="bg-white/10 rounded-2xl p-6 backdrop-blur-sm">
-                {loading ? (
-                  <div className="animate-pulse">
-                    <div className="h-4 bg-white/20 rounded w-3/4 mb-2"></div>
-                    <div className="h-4 bg-white/20 rounded w-1/2"></div>
-                  </div>
-                ) : (
-                  <p className="text-white/90 text-lg leading-relaxed meditation-text">
-                    {currentScript}
-                  </p>
-                )}
+              <div className="flex flex-col gap-3 rounded-2xl border border-white/15 bg-white/10 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm text-white/70">
+                    <Wand2 className="h-4 w-4" />
+                    Script preview
+                  </span>
+
+                  <Sheet open={showScriptSheet} onOpenChange={setShowScriptSheet}>
+                    <SheetTrigger asChild>
+                      <Button size="sm" variant="secondary" className="bg-white/20 text-white hover:bg-white/30">
+                        Full Script
+                      </Button>
+                    </SheetTrigger>
+                    <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto bg-background p-0 sm:rounded-t-3xl">
+                      <SheetHeader className="space-y-1 border-b border-border px-6 py-4 text-left">
+                        <SheetTitle className="text-lg font-semibold">
+                          {currentPhaseData.name} guidance
+                        </SheetTitle>
+                        <SheetDescription className="text-sm text-muted-foreground">
+                          Preview the full narration, cues, and affirmations Tomo generated for this phase.
+                        </SheetDescription>
+                      </SheetHeader>
+                      <div className="px-4 py-6 sm:px-6">
+                        {script ? (
+                          <MeditationScriptPreview script={script} />
+                        ) : (
+                          <div className="space-y-4 text-sm text-muted-foreground">
+                            <p>{fallbackScript ?? defaultScriptCopy(currentPhaseData.name)}</p>
+                          </div>
+                        )}
+                      </div>
+                    </SheetContent>
+                  </Sheet>
+                </div>
+
+                <div className="flex flex-col gap-6 text-left text-base leading-relaxed text-white/90 sm:text-lg">
+                  {isScriptPending ? (
+                    <div className="space-y-3">
+                      <Skeleton className="h-4 w-4/5 bg-white/20" />
+                      <Skeleton className="h-4 w-3/5 bg-white/20" />
+                      <Skeleton className="h-4 w-2/3 bg-white/20" />
+                    </div>
+                  ) : (
+                    <Response className="prose prose-invert max-w-none text-base leading-relaxed sm:text-lg">
+                      {scriptPreview || defaultScriptCopy(currentPhaseData.name)}
+                    </Response>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2 text-xs uppercase tracking-wide text-white/70">
+                  {quickStats.map((stat) => (
+                    <Badge key={stat.label} className="bg-white/10 text-white">
+                      {stat.label}: {stat.value}
+                    </Badge>
+                  ))}
+                </div>
               </div>
 
-              {/* Controls */}
-              <div className="flex items-center justify-center gap-6">
+              <div className="flex items-center justify-center gap-4 sm:gap-6">
                 <Button
                   variant="ghost"
                   size="lg"
                   onClick={resetMeditation}
-                  className="text-white/70 hover:text-white hover:bg-white/10"
+                  className="text-white/80 hover:text-white"
                 >
-                  <RotateCcw className="w-6 h-6" />
+                  <RotateCcw className="h-6 w-6" />
                 </Button>
-                
+
                 <Button
                   size="lg"
                   onClick={togglePlayPause}
-                  className="w-20 h-20 rounded-full bg-white/20 hover:bg-white/30 border-2 border-white/30"
+                  className="h-16 w-16 rounded-full border-2 border-white/30 bg-white/20 text-white hover:bg-white/30 sm:h-20 sm:w-20"
                 >
                   {isPlaying ? (
-                    <Pause className="w-8 h-8 text-white" />
+                    <Pause className="h-8 w-8" />
                   ) : (
-                    <Play className="w-8 h-8 text-white ml-1" />
+                    <Play className="ml-1 h-8 w-8" />
                   )}
                 </Button>
-                
+
                 <Button
                   variant="ghost"
                   size="lg"
                   onClick={completeSession}
-                  className="text-white/70 hover:text-white hover:bg-white/10"
+                  className="text-white/80 hover:text-white"
                 >
-                  <Square className="w-6 h-6" />
+                  <Square className="h-6 w-6" />
                 </Button>
               </div>
 
-              {/* Phase Navigator */}
               <div className="flex justify-center">
                 <div className="flex items-center gap-2">
                   {phases.map((_, index) => (
-                    <div
+                    <span
                       key={index}
-                      className={`w-3 h-3 rounded-full transition-all duration-300 ${
+                      className={`h-2 w-2 rounded-full transition-all ${
                         index === currentPhase
-                          ? 'bg-white scale-125'
+                          ? "scale-125 bg-white"
                           : index < currentPhase
-                          ? 'bg-white/60'
-                          : 'bg-white/20'
+                          ? "bg-white/70"
+                          : "bg-white/30"
                       }`}
                     />
                   ))}
@@ -341,12 +449,11 @@ const MeditationPlayer = ({ recentMood, onComplete, onBack }: MeditationPlayerPr
             </CardContent>
           </Card>
 
-          {/* Tomo's Presence */}
-          <div className="mt-8 text-center">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-white/80">
-              <Sparkles className="w-4 h-4" />
-              <span className="text-sm">Tomo is with you</span>
-            </div>
+          <div className="flex justify-center">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-medium text-white/80">
+              <Sparkles className="h-4 w-4" />
+              Tomo is holding space for you
+            </span>
           </div>
         </div>
       </div>

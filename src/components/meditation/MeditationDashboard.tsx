@@ -18,54 +18,68 @@ import { useToast } from '@/hooks/use-toast';
 import FloatingBackground from './FloatingBackground';
 import MeditationPlayer from './MeditationPlayer';
 import UserProfile from './UserProfile';
+import type { MoodEntry } from '@/features/meditation/types';
+import PhaseBadge, { type PhaseTone } from '@/design-system/components/PhaseBadge';
 
 interface MeditationDashboardProps {
   onBackToWelcome: () => void;
 }
 
-const phases = [
-  { 
-    name: 'Awareness', 
+const phases: Array<{
+  name: string;
+  duration: string;
+  description: string;
+  color: string;
+  tone: PhaseTone;
+}> = [
+  {
+    name: 'Awareness',
     duration: '3 min',
     description: 'Tune into your present moment',
-    color: 'bg-gradient-awareness'
+    color: 'bg-gradient-awareness',
+    tone: 'awareness',
   },
-  { 
-    name: 'Acceptance', 
+  {
+    name: 'Acceptance',
     duration: '2 min',
     description: 'Embrace what you discover',
-    color: 'bg-gradient-acceptance'
+    color: 'bg-gradient-acceptance',
+    tone: 'acceptance',
   },
-  { 
-    name: 'Processing', 
+  {
+    name: 'Processing',
     duration: '4 min',
     description: 'Explore your emotions deeply',
-    color: 'bg-gradient-processing'
+    color: 'bg-gradient-processing',
+    tone: 'processing',
   },
-  { 
-    name: 'Reframing', 
+  {
+    name: 'Reframing',
     duration: '3 min',
     description: 'Transform your perspective',
-    color: 'bg-gradient-reframing'
+    color: 'bg-gradient-reframing',
+    tone: 'reframing',
   },
-  { 
-    name: 'Integration', 
+  {
+    name: 'Integration',
     duration: '2 min',
     description: 'Unify your insights',
-    color: 'bg-gradient-integration'
+    color: 'bg-gradient-integration',
+    tone: 'integration',
   },
-  { 
-    name: 'Maintenance', 
+  {
+    name: 'Maintenance',
     duration: '2 min',
     description: 'Sustain your peace',
-    color: 'bg-gradient-maintenance'
+    color: 'bg-gradient-maintenance',
+    tone: 'maintenance',
   },
 ];
 
 const MeditationDashboard = ({ onBackToWelcome }: MeditationDashboardProps) => {
   const [showPlayer, setShowPlayer] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
-  const [recentMood, setRecentMood] = useState<any>(null);
+  const [recentMood, setRecentMood] = useState<MoodEntry | null>(null);
   const [sessionCount, setSessionCount] = useState(0);
   const { toast } = useToast();
 
@@ -96,7 +110,7 @@ const MeditationDashboard = ({ onBackToWelcome }: MeditationDashboardProps) => {
         .eq('user_id', user.id);
 
       setSessionCount(count || 0);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error fetching user data:', error);
     }
   };
@@ -231,18 +245,20 @@ const MeditationDashboard = ({ onBackToWelcome }: MeditationDashboardProps) => {
             </CardHeader>
             
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 lg:grid-cols-6 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3 lg:grid-cols-6">
                 {phases.map((phase, index) => (
-                  <div key={phase.name} className="text-center space-y-3">
-                    <div className={`w-16 h-16 ${phase.color} rounded-full mx-auto flex items-center justify-center shadow-soft`}>
-                      <span className="text-white font-bold text-lg">{index + 1}</span>
+                  <div key={phase.name} className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4 text-center shadow-soft">
+                    <div className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${phase.color}`}>
+                      <span className="text-lg font-semibold text-white">{index + 1}</span>
                     </div>
-                    <div>
-                      <h3 className="font-semibold text-sm">{phase.name}</h3>
-                      <Badge variant="secondary" className="text-xs bg-white/10 mt-1">
-                        {phase.duration}
-                      </Badge>
-                      <p className="text-xs text-muted-foreground mt-2">
+                    <div className="space-y-2">
+                      <h3 className="text-sm font-semibold text-foreground">{phase.name}</h3>
+                      <PhaseBadge
+                        tone={phase.tone}
+                        label={phase.duration}
+                        className="mx-auto text-xs"
+                      />
+                      <p className="text-xs text-muted-foreground leading-relaxed">
                         {phase.description}
                       </p>
                     </div>

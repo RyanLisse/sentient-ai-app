@@ -12,6 +12,14 @@ dist
 dist-ssr
 *.local
 
+# Virtual environments
+.venv/
+
+# Spec Kit agent caches
+docs/spec-claude/.claude/
+docs/spec-codex/.codex/
+docs/spec-cursor/.cursor/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -1,3 +1,6 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@200..800&family=Crimson+Text:ital,wght@0,400;0,600;1,400&display=swap');
+@source "../node_modules/streamdown/dist/index.js";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -5,8 +8,6 @@
 /* Meditation App Design System - Chromotherapy-Inspired Colors & Animations
    All colors are HSL for consistency and accessibility
 */
-
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@200..800&family=Crimson+Text:ital,wght@0,400;0,600;1,400&display=swap');
 
 @layer base {
   :root {

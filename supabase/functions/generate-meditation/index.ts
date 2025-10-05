@@ -1,62 +1,132 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import { generateObject } from "npm:ai@5.0.0";
+import { openai } from "npm:@ai-sdk/openai@2.0.0";
+import { z } from "npm:zod@3.25.6";
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+const requestSchema = z.object({
+  phase: z.string().min(1),
+  moodContext: z.string().optional().default("neutral"),
+  duration: z.number().positive(),
+});
+
+const meditationScriptSchema = z.object({
+  script: z.string().min(1),
+  summary: z.string().min(1),
+  breathingCues: z.array(z.string().min(1)).min(1).max(5),
+  affirmations: z.array(z.string().min(1)).min(1).max(5),
+  tone: z.enum(["gentle", "grounded", "uplifting"]),
+  pacing: z.enum(["slow", "steady", "flowing"]),
+});
+
+const MODEL_CANDIDATES = ["gpt-5-mini", "gpt-5"]; // fail over to larger model when needed
+
 serve(async (req) => {
-  if (req.method === 'OPTIONS') {
+  if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
 
+  const requestId = crypto.randomUUID();
+
   try {
-    const { phase, moodContext, duration } = await req.json();
-    const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
-    
-    if (!LOVABLE_API_KEY) {
-      throw new Error('LOVABLE_API_KEY is not configured');
+    const payload = requestSchema.parse(await req.json());
+    const apiKey = Deno.env.get("OPENAI_API_KEY");
+
+    if (!apiKey) {
+      throw new Error("OPENAI_API_KEY is not configured");
     }
 
-    const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${LOVABLE_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: 'google/gemini-2.5-flash',
-        messages: [
-          {
-            role: 'system',
-            content: `You are Tomo, a compassionate AI meditation guide. Create personalized meditation scripts that feel warm, nurturing, and emotionally intelligent. Your voice should be gentle, wise, and present.`
-          },
-          {
-            role: 'user',
-            content: `Create a ${Math.floor(duration/60)} minute meditation script for the "${phase}" phase. The user is feeling: ${moodContext}. 
+    const openaiClient = openai({ apiKey });
 
-Make it deeply personal and emotionally resonant. Include gentle guidance, breathing cues, and affirmations. Focus on the ${phase.toLowerCase()} aspect of emotional healing. Keep it conversational and supportive, as if speaking directly to a dear friend.`
-          }
-        ],
+    const result = await generateWithFallback(openaiClient, payload);
+
+    return new Response(
+      JSON.stringify({
+        id: requestId,
+        ...result,
       }),
-    });
-
-    const data = await response.json();
-    const script = data.choices?.[0]?.message?.content || `Welcome to the ${phase} phase. Take a deep breath and allow yourself to be present...`;
-
-    return new Response(JSON.stringify({ script }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
-
+      {
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/json",
+          "X-OpenAI-Model": result.model,
+        },
+      },
+    );
   } catch (error) {
-    console.error('Error generating meditation:', error);
-    return new Response(JSON.stringify({ 
-      error: error.message,
-      script: `Welcome to this moment of peace. Let's begin your ${req.body?.phase || 'mindful'} journey together...`
-    }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    console.error("Error generating meditation", error);
+
+    return new Response(
+      JSON.stringify({
+        id: requestId,
+        error: error instanceof Error ? error.message : "Unknown error",
+        fallbackScript: fallbackCopy,
+      }),
+      {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
+    );
   }
 });
+
+const fallbackCopy = "Welcome to this moment of care. Allow your breath to soften as we begin together.";
+
+async function generateWithFallback(
+  openaiClient: ReturnType<typeof openai>,
+  payload: z.infer<typeof requestSchema>,
+) {
+  let lastError: unknown = null;
+
+  for (const model of MODEL_CANDIDATES) {
+    try {
+      const response = await generateObject({
+        model: openaiClient(model),
+        schema: meditationScriptSchema,
+        temperature: 0.7,
+        maxOutputTokens: 1200,
+        system: "You are Tomo, a compassionate AI meditation guide. You craft emotionally intelligent meditations that blend somatic awareness, gentle neuroscience, and affirmations. Keep responses calm, lyrical, and supportive.",
+        prompt: buildPrompt(payload),
+      });
+
+      return {
+        model,
+        script: response.object.script.trim(),
+        summary: response.object.summary.trim(),
+        breathingCues: response.object.breathingCues.map((cue) => cue.trim()),
+        affirmations: response.object.affirmations.map((line) => line.trim()),
+        tone: response.object.tone,
+        pacing: response.object.pacing,
+        usage: response.response.usage ?? null,
+      };
+    } catch (error) {
+      lastError = error;
+      console.warn(`Model ${model} failed`, error);
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error("All models failed");
+}
+
+function buildPrompt({ phase, moodContext, duration }: z.infer<typeof requestSchema>) {
+  const minutes = Math.max(1, Math.round(duration / 60));
+  return `
+Phase: ${phase}
+Duration: ${minutes} minutes
+Mood context: ${moodContext}
+
+Craft a ${minutes}-minute meditation script for the ${phase} phase that:
+- Welcomes the listener and validates their emotional landscape.
+- Introduces somatic check-ins every minute.
+- Includes at least one gentle breathing cue per minute.
+- Finishes with an integration prompt and invitation to journal.
+
+Return structured JSON following the schema with lyrical but concise copy.
+  `;
+}
